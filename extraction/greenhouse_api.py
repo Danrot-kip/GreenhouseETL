@@ -26,7 +26,7 @@ def get_physical_planting_schedule():
 
     payload = {
     "FarmId": "197",
-    "BlockId": "2787"
+    # "BlockId": "2787"
 }
 
     response = requests.post(
