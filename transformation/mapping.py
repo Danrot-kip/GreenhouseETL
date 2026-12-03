@@ -1,7 +1,7 @@
 
-# ============================================
-# PRODUCT NAME STANDARDIZATION
-# ============================================
+# ==========================================
+# 1. PRODUCT MAPPING
+# ==========================================
 
 PRODUCT_MAPPING = {
     "MINICARNATION": "CARNATIONS",
@@ -17,13 +17,25 @@ PRODUCT_MAPPING = {
     "LEPIDIUM VIRGINICUM": "LEPIDIUM",
     "ASPARAGUS MERIO": "GREEN",
     "LEATHER FERN": "GREEN",
-    "DEFAULT": "NOT PLANTED"
+    "DEFAULT": "NOT PLANTED",
+    "ROSELILY": "ROSES"
 }
 
 
-# ============================================
-# MAP PRODUCT NAME
-# ============================================
+# ==========================================
+# 2. STATE MAPPING
+# ==========================================
+
+STATE_MAPPING = {
+    "V": "VEGETATIVE",
+    "P": "PRODUCTIVE",
+    "E": "ERADICATED"
+}
+
+
+# ==========================================
+# 3. PRODUCT MAPPING FUNCTION
+# ==========================================
 
 def map_product_name(product_name):
 
@@ -38,9 +50,26 @@ def map_product_name(product_name):
     )
 
 
-# ============================================
-# MAP COMPLETE RECORD
-# ============================================
+# ==========================================
+# 4. STATE MAPPING FUNCTION
+# ==========================================
+
+def map_state(state):
+
+    if state is None:
+        return None
+
+    original_state = str(state).strip().upper()
+
+    return STATE_MAPPING.get(
+        original_state,
+        original_state
+    )
+
+
+# ==========================================
+# 5. MAP ONE RECORD
+# ==========================================
 
 def map_record(record):
 
@@ -50,12 +79,16 @@ def map_record(record):
         mapped_record.get("product")
     )
 
+    mapped_record["status"] = map_state(
+        mapped_record.get("status")
+    )
+
     return mapped_record
 
 
-# ============================================
-# MAP MULTIPLE RECORDS
-# ============================================
+# ==========================================
+# 6. MAP MULTIPLE RECORDS
+# ==========================================
 
 def map_records(records):
 
@@ -63,21 +96,3 @@ def map_records(records):
         map_record(record)
         for record in records
     ]
-
-
-# ============================================
-# TEST MAPPING
-# ============================================
-
-if __name__ == "__main__":
-
-    print("PRODUCT MAPPING VALIDATION")
-    print("=" * 50)
-
-    for current, desired in PRODUCT_MAPPING.items():
-
-        result = map_product_name(current)
-
-        print(f"{current:<25} -> {result}")
-
-    print("\nTotal mappings:", len(PRODUCT_MAPPING))
