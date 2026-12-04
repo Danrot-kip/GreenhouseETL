@@ -102,7 +102,7 @@ def load_staging_records(records):
     )
 
     insert_sql = f"""
-        INSERT INTO dbo.Stg_GreenhouseBeds
+        INSERT INTO dbo.Stg_PlantingSchedule
         ({columns})
         VALUES ({placeholders})
     """
