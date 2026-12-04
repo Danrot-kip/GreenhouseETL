@@ -364,3 +364,78 @@ def initial_load_from_staging(batch_id):
 
         if connection:
             connection.close()
+
+def refresh_warehouse(records, batch_id):
+
+    if not records:
+        raise ValueError("No records supplied. Refresh cancelled.")
+
+    if not batch_id:
+        raise ValueError("Batch ID is required.")
+
+    # Validate bed IDs before deleting anything.
+    bed_ids = [record.get("bedId") for record in records]
+
+    if None in bed_ids:
+        raise ValueError("Missing bedId. Refresh cancelled.")
+
+    if len(bed_ids) != len(set(bed_ids)):
+        raise ValueError("Duplicate bedId values. Refresh cancelled.")
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_connection()
+        connection.autocommit = False
+        cursor = connection.cursor()
+
+        # Prepare records for insertion.
+        columns = DATA_FIELDS + ["SourceBatchID"]
+
+        insert_sql = f"""
+            INSERT INTO dbo.Current_PlantingSchedule
+            ({", ".join(columns)})
+            VALUES ({", ".join(["?"] * len(columns))})
+        """
+
+        values = [
+            tuple(record.get(field) for field in DATA_FIELDS)
+            + (batch_id,)
+            for record in records
+        ]
+
+        # Clear old warehouse data.
+        cursor.execute("DELETE FROM dbo.History_PlantingSchedule")
+        cursor.execute("DELETE FROM dbo.Current_PlantingSchedule")
+
+        # Insert the latest approved snapshot.
+        cursor.executemany(insert_sql, values)
+
+        connection.commit()
+
+        print("\nWAREHOUSE FULL REFRESH SUCCESSFUL")
+        print("=" * 45)
+        print(f"Batch ID: {batch_id}")
+        print(f"Current records loaded: {len(values)}")
+        print("History records: 0")
+
+        return len(values)
+
+    except Exception as error:
+
+        if connection:
+            connection.rollback()
+
+        print("\nWAREHOUSE FULL REFRESH FAILED")
+        print(f"Error: {error}")
+
+        raise
+
+    finally:
+
+        if cursor:
+            cursor.close()
+
+        if connection:
+            connection.close()
