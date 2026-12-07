@@ -12,25 +12,24 @@ def capture_daily_snapshot():
         connection.autocommit = False
         cursor = connection.cursor()
 
-        # Check whether today's snapshot already exists
+        # Confirm that the current warehouse contains data
         cursor.execute("""
             SELECT COUNT(*)
-            FROM dbo.Fact_AreaSnapshots
+            FROM dbo.Current_PlantingSchedule;
+        """)
+
+        current_records = cursor.fetchone()[0]
+
+        if current_records == 0:
+            raise Exception("Current warehouse is empty. Snapshot cancelled.")
+
+        # Remove today's earlier snapshot, if one exists
+        cursor.execute("""
+            DELETE FROM dbo.Fact_AreaSnapshots
             WHERE SnapshotDate = CAST(GETDATE() AS DATE);
         """)
 
-        existing_records = cursor.fetchone()[0]
-
-        if existing_records > 0:
-            connection.rollback()
-
-            print("DAILY SNAPSHOT ALREADY EXISTS")
-            print(f"Existing records: {existing_records}")
-            print("No duplicate snapshot created.")
-
-            return
-
-        # Capture the current warehouse data
+        # Capture the latest warehouse state
         cursor.execute("""
             INSERT INTO dbo.Fact_AreaSnapshots
             (
@@ -59,13 +58,17 @@ def capture_daily_snapshot():
 
         inserted_records = cursor.rowcount
 
-        if inserted_records <= 0:
-            raise Exception("No records were captured.")
+        if inserted_records != current_records:
+            raise Exception(
+                f"Snapshot count mismatch. "
+                f"Expected {current_records}, inserted {inserted_records}."
+            )
 
         connection.commit()
 
         print("\nDAILY AREA SNAPSHOT SUCCESSFUL")
         print("--------------------------------")
+        print(f"Previous snapshot replaced for today.")
         print(f"Records captured: {inserted_records}")
 
     except Exception as error:
