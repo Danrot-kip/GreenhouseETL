@@ -4,6 +4,7 @@ from transformation.transform import transform_records
 from loading.staging import load_staging_records
 from loading.warehouse import refresh_warehouse
 from loading.snapshots import capture_daily_snapshot
+from loading.planting_events import detect_new_planting_events
 
 
 def main():
@@ -52,6 +53,11 @@ def main():
     print("\nSTEP 5: DAILY AREA SNAPSHOT")
 
     capture_daily_snapshot()
+
+    # 6. Detect new planting events
+    print("\nSTEP 6: PLANTING EVENT DETECTION")
+
+    detect_new_planting_events()
 
     print("\nETL COMPLETED SUCCESSFULLY")
     print("=" * 45)
