@@ -68,6 +68,73 @@ def main():
     print(f"Unchanged existing beds:  {unchanged:,}")
     print(f"Missing from API:         {len(missing_ids):,}")
 
+    print("\nCHECKING MISSED PLANTING EVENTS")
+    print("=" * 45)
+
+    # Get current planting events already recorded in the warehouse
+    connection = get_connection()
+    cursor = connection.cursor()
+
+    try:
+        cursor.execute("""
+            SELECT bedId, PlantingDateOnly
+            FROM dbo.Fact_PlantingEvents
+            WHERE PlantingDateOnly >= '2026-11-30'
+              AND PlantingDateOnly < '2026-12-07'
+        """)
+
+        recorded_events = {
+            (row[0], str(row[1])[:10])
+            for row in cursor.fetchall()
+        }
+
+    finally:
+        cursor.close()
+        connection.close()
+
+    # Find currently active beds planted during last week
+    api_recent_plantings = []
+
+    for record in transformed_records:
+        planting_date = record.get("plantingDate")
+        status = record.get("status")
+
+        if planting_date is None:
+            continue
+
+        planting_date = str(planting_date)[:10]
+
+        if (
+            "2026-11-30" <= planting_date <= "2026-12-06"
+            and status in ("PRODUCTIVE", "VEGETATIVE")
+        ):
+            api_recent_plantings.append({
+                "bedId": record[BED_KEY],
+                "plantingDate": planting_date,
+                "blockName": record.get("blockName"),
+                "product": record.get("product"),
+                "status": status
+            })
+
+    missed_events = [
+        record for record in api_recent_plantings
+        if (
+            record["bedId"],
+            record["plantingDate"]
+        ) not in recorded_events
+    ]
+
+    print(f"API plantings last week: {len(api_recent_plantings)}")
+    print(f"Already recorded:        "
+          f"{len(api_recent_plantings) - len(missed_events)}")
+    print(f"Potentially missed:      {len(missed_events)}")
+
+    print("\nPOTENTIALLY MISSED PLANTINGS")
+    print("-" * 45)
+
+    for record in missed_events:
+        print(record)
+
     print("\nCOMPARISON COMPLETED")
     print("=" * 45)
 

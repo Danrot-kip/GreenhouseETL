@@ -5,6 +5,7 @@ from loading.staging import load_staging_records
 from loading.warehouse import refresh_warehouse
 from loading.snapshots import capture_daily_snapshot
 from loading.planting_events import detect_new_planting_events
+from loading.status_history import detect_bed_status_changes
 
 
 def main():
@@ -54,7 +55,13 @@ def main():
 
     capture_daily_snapshot()
 
-    # 6. Detect new planting events
+   # 6. Detect bed status changes
+
+    print("\nSTEP 6: BED STATUS HISTORY")
+
+    detect_bed_status_changes()
+
+    # 7. Detect new planting events
     print("\nSTEP 6: PLANTING EVENT DETECTION")
 
     detect_new_planting_events()
