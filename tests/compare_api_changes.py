@@ -135,6 +135,21 @@ def main():
     for record in missed_events:
         print(record)
 
+    print("\nOLD BED RECORDS MISSING FROM API")
+    print("=" * 55)
+
+    for bed_id in sorted(missing_ids):
+        print(warehouse_by_id[bed_id])
+
+    print("\nNEW BED RECORDS IN BL 009")
+    print("=" * 55)
+
+    for bed_id in sorted(new_ids):
+        record = api_by_id[bed_id]
+
+        if record.get("blockName") == "BL 009":
+            print(record)
+
     print("\nCOMPARISON COMPLETED")
     print("=" * 45)
 
