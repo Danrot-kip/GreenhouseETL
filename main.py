@@ -35,19 +35,16 @@ ACTUAL_PLANTING_WEEK = 34
 # ==================================================
 # APPLY RESTRUCTURING CORRECTION
 # ==================================================
-
 def apply_restructuring_correction(records):
     """
-    Correct the 14 replacement bed records.
+    Correct the 14 BL 009 replacement records.
 
-    The source cannot backdate the new bed IDs.
-    It therefore reports 6 December 2026.
+    Apply the historical date only while the source
+    still reports 6 December 2026.
 
-    The actual planting date was confirmed as
-    22 August 2025.
-
-    Original API records remain unchanged.
-    The raw source response is retained in staging.
+    Preserve any different date reported by the source
+    in future runs, allowing genuine replanting to
+    be detected.
     """
 
     records_by_id = {
@@ -63,65 +60,138 @@ def apply_restructuring_correction(records):
 
     if missing_ids:
         raise ValueError(
-            "Restructuring validation failed. "
             f"Missing replacement IDs: {missing_ids}"
         )
 
     corrected_count = 0
+    preserved_count = 0
 
     for bed_id in sorted(RESTRUCTURED_BED_IDS):
 
         record = records_by_id[bed_id]
 
-        # Validate the expected new block.
         if record.get("blockName") != "BL 009":
             raise ValueError(
-                f"Unexpected block for bed {bed_id}: "
-                f"{record.get('blockName')}"
+                f"Unexpected block for bed {bed_id}"
             )
 
-        # Validate the expected product.
         if record.get("product") != "ROSES":
             raise ValueError(
-                f"Unexpected product for bed {bed_id}: "
-                f"{record.get('product')}"
+                f"Unexpected product for bed {bed_id}"
             )
 
-        # Confirm that the source still reports
-        # the expected administrative date.
         source_date = record.get("plantingDate")
 
-        if (
-            source_date is None
-            or source_date.date() != SOURCE_REPORTED_DATE.date()
-        ):
+        if not isinstance(source_date, datetime):
             raise ValueError(
-                f"Unexpected source planting date for bed {bed_id}: "
-                f"{source_date}"
+                f"Invalid planting date for bed {bed_id}"
             )
 
-        # Apply the confirmed actual planting details.
-        record["plantingDate"] = ACTUAL_PLANTING_DATE
-        record["plantingYear"] = ACTUAL_PLANTING_YEAR
-        record["week"] = ACTUAL_PLANTING_WEEK
+        # Apply historical correction only to the
+        # original administrative date.
+        if source_date.date() == SOURCE_REPORTED_DATE.date():
 
-        corrected_count += 1
+            record["plantingDate"] = ACTUAL_PLANTING_DATE
+            record["plantingYear"] = ACTUAL_PLANTING_YEAR
+            record["week"] = ACTUAL_PLANTING_WEEK
 
-    if corrected_count != 14:
-        raise ValueError(
-            f"Expected 14 corrected records, "
-            f"but corrected {corrected_count}."
-        )
+            corrected_count += 1
 
-    print("\nBED RESTRUCTURING CORRECTION")
+        else:
+            # Preserve a different source date.
+            # This allows future genuine replanting.
+            preserved_count += 1
+
+    print("\nBED RESTRUCTURING RECONCILIATION")
     print("=" * 45)
-    print(f"Replacement beds:       {corrected_count}")
-    print("New block:              BL 009")
-    print("Actual planting date:   22 August 2025")
-    print("Source reported date:   6 December 2026")
-    print("Correction successful.")
-
-    return corrected_count
+    print(f"Historical dates corrected: {corrected_count}")
+    print(f"Other source dates preserved: {preserved_count}")
+# def apply_restructuring_correction(records):
+#     """
+#     Correct the 14 replacement bed records.
+#
+#     The source cannot backdate the new bed IDs.
+#     It therefore reports 6 December 2026.
+#
+#     The actual planting date was confirmed as
+#     22 August 2025.
+#
+#     Original API records remain unchanged.
+#     The raw source response is retained in staging.
+#     """
+#
+#     records_by_id = {
+#         record.get("bedId"): record
+#         for record in records
+#     }
+#
+#     found_ids = set(records_by_id)
+#
+#     missing_ids = sorted(
+#         RESTRUCTURED_BED_IDS - found_ids
+#     )
+#
+#     if missing_ids:
+#         raise ValueError(
+#             "Restructuring validation failed. "
+#             f"Missing replacement IDs: {missing_ids}"
+#         )
+#
+#     corrected_count = 0
+#
+#     for bed_id in sorted(RESTRUCTURED_BED_IDS):
+#
+#         record = records_by_id[bed_id]
+#
+#         # Validate the expected new block.
+#         if record.get("blockName") != "BL 009":
+#             raise ValueError(
+#                 f"Unexpected block for bed {bed_id}: "
+#                 f"{record.get('blockName')}"
+#             )
+#
+#         # Validate the expected product.
+#         if record.get("product") != "ROSES":
+#             raise ValueError(
+#                 f"Unexpected product for bed {bed_id}: "
+#                 f"{record.get('product')}"
+#             )
+#
+#         # Confirm that the source still reports
+#         # the expected administrative date.
+#         source_date = record.get("plantingDate")
+#
+#         if (
+#             source_date is None
+#             or source_date.date() != SOURCE_REPORTED_DATE.date()
+#         ):
+#             raise ValueError(
+#                 f"Unexpected source planting date for bed {bed_id}: "
+#                 f"{source_date}"
+#             )
+#
+#         # Apply the confirmed actual planting details.
+#         record["plantingDate"] = ACTUAL_PLANTING_DATE
+#         record["plantingYear"] = ACTUAL_PLANTING_YEAR
+#         record["week"] = ACTUAL_PLANTING_WEEK
+#
+#         corrected_count += 1
+#
+#     if corrected_count != 14:
+#         raise ValueError(
+#             f"Expected 14 corrected records, "
+#             f"but corrected {corrected_count}."
+#         )
+#
+#     print("\nBED RESTRUCTURING CORRECTION")
+#     print("=" * 45)
+#     print(f"Replacement beds:       {corrected_count}")
+#     print("New block:              BL 009")
+#     print("Actual planting date:   22 August 2025")
+#     print("Source reported date:   6 December 2026")
+#     print("Correction successful.")
+#
+#     return corrected_count
 
 
 # ==================================================
@@ -221,7 +291,7 @@ def main():
         batch_id
     )
 
-    print(result)
+    print(f"Warehouse records loaded: {result:,}")
 
     # ----------------------------------------------
     # STEP 6: DAILY AREA SNAPSHOT
@@ -260,7 +330,7 @@ def main():
     print("=" * 50)
 
     print(f"API records: {len(records):,}")
-    print(f"Warehouse records: {result['total']:,}")
+    print(f"Warehouse records: {result:,}")
     print("Restructured beds corrected: 14")
     print("Daily snapshot captured.")
     print("Bed status history checked.")

@@ -1,6 +1,7 @@
 
 import json
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 
 from database.connection import get_connection
 from transformation.transform import transform_records
@@ -52,13 +53,35 @@ BED_KEY = "bedId"
 # ==========================================
 
 def values_equal(old_value, new_value):
-    """Compare database and transformed values."""
+    """
+    Compare database and API values safely.
+
+    Handles Decimal versus float differences
+    without incorrectly identifying equal
+    numeric values as changes.
+    """
 
     if old_value is None and new_value is None:
         return True
 
     if old_value is None or new_value is None:
         return False
+
+    numeric_types = (int, float, Decimal)
+
+    if (
+        isinstance(old_value, numeric_types)
+        and not isinstance(old_value, bool)
+        and isinstance(new_value, numeric_types)
+        and not isinstance(new_value, bool)
+    ):
+        try:
+            return (
+                Decimal(str(old_value))
+                == Decimal(str(new_value))
+            )
+        except (InvalidOperation, ValueError):
+            pass
 
     return old_value == new_value
 
@@ -364,6 +387,11 @@ def initial_load_from_staging(batch_id):
 
         if connection:
             connection.close()
+
+
+# ==========================================
+# FULL WAREHOUSE REFRESH
+# ==========================================
 
 def refresh_warehouse(records, batch_id):
 
