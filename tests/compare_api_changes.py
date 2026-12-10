@@ -337,6 +337,22 @@ def main():
     # 15. OLD BED RECORDS MISSING FROM API
     # ----------------------------------------------
 
+    print("\nALL NEW BED RECORDS")
+    print("=" * 55)
+
+    for bed_id in sorted(new_ids):
+        record = api_by_id[bed_id]
+
+        print(
+            f"Bed ID: {bed_id} | "
+            f"Block: {record.get('blockName')} | "
+            f"Bed: {record.get('bed')} | "
+            f"Product: {record.get('product')} | "
+            f"Status: {record.get('status')} | "
+            f"Planting Date: {record.get('plantingDate')} | "
+            f"Net Area: {record.get('areaMt2')} | "
+            f"Gross Area: {record.get('greenhouseBedArea')}"
+        )
     print("\nOLD BED RECORDS MISSING FROM API")
     print("=" * 50)
 
