@@ -106,92 +106,7 @@ def apply_restructuring_correction(records):
     print("=" * 45)
     print(f"Historical dates corrected: {corrected_count}")
     print(f"Other source dates preserved: {preserved_count}")
-# def apply_restructuring_correction(records):
-#     """
-#     Correct the 14 replacement bed records.
-#
-#     The source cannot backdate the new bed IDs.
-#     It therefore reports 6 December 2026.
-#
-#     The actual planting date was confirmed as
-#     22 August 2025.
-#
-#     Original API records remain unchanged.
-#     The raw source response is retained in staging.
-#     """
-#
-#     records_by_id = {
-#         record.get("bedId"): record
-#         for record in records
-#     }
-#
-#     found_ids = set(records_by_id)
-#
-#     missing_ids = sorted(
-#         RESTRUCTURED_BED_IDS - found_ids
-#     )
-#
-#     if missing_ids:
-#         raise ValueError(
-#             "Restructuring validation failed. "
-#             f"Missing replacement IDs: {missing_ids}"
-#         )
-#
-#     corrected_count = 0
-#
-#     for bed_id in sorted(RESTRUCTURED_BED_IDS):
-#
-#         record = records_by_id[bed_id]
-#
-#         # Validate the expected new block.
-#         if record.get("blockName") != "BL 009":
-#             raise ValueError(
-#                 f"Unexpected block for bed {bed_id}: "
-#                 f"{record.get('blockName')}"
-#             )
-#
-#         # Validate the expected product.
-#         if record.get("product") != "ROSES":
-#             raise ValueError(
-#                 f"Unexpected product for bed {bed_id}: "
-#                 f"{record.get('product')}"
-#             )
-#
-#         # Confirm that the source still reports
-#         # the expected administrative date.
-#         source_date = record.get("plantingDate")
-#
-#         if (
-#             source_date is None
-#             or source_date.date() != SOURCE_REPORTED_DATE.date()
-#         ):
-#             raise ValueError(
-#                 f"Unexpected source planting date for bed {bed_id}: "
-#                 f"{source_date}"
-#             )
-#
-#         # Apply the confirmed actual planting details.
-#         record["plantingDate"] = ACTUAL_PLANTING_DATE
-#         record["plantingYear"] = ACTUAL_PLANTING_YEAR
-#         record["week"] = ACTUAL_PLANTING_WEEK
-#
-#         corrected_count += 1
-#
-#     if corrected_count != 14:
-#         raise ValueError(
-#             f"Expected 14 corrected records, "
-#             f"but corrected {corrected_count}."
-#         )
-#
-#     print("\nBED RESTRUCTURING CORRECTION")
-#     print("=" * 45)
-#     print(f"Replacement beds:       {corrected_count}")
-#     print("New block:              BL 009")
-#     print("Actual planting date:   22 August 2025")
-#     print("Source reported date:   6 December 2026")
-#     print("Correction successful.")
-#
-#     return corrected_count
+
 
 
 # ==================================================
@@ -292,7 +207,23 @@ def main():
         dry_run=True
     )
 
-    print(f"Warehouse records loaded: {result:,}")
+    print(f"Warehouse records processed: {result['total']:,}")
+
+    if result["status"].startswith("DRY RUN"):
+        print("\nWAREHOUSE DRY RUN SUMMARY")
+        print("=" * 45)
+        print(f"Status:    {result['status']}")
+        print(f"Inserted:  {result['inserted']:,}")
+        print(f"Updated:   {result['updated']:,}")
+        print(f"Unchanged: {result['unchanged']:,}")
+        print(f"Removed:   {result['removed']:,}")
+        print(f"Total:     {result['total']:,}")
+
+        print("\nDRY RUN COMPLETE")
+        print("Warehouse changes were rolled back.")
+        print("Steps 6-8 skipped.")
+
+        return
 
     # ----------------------------------------------
     # STEP 6: DAILY AREA SNAPSHOT
@@ -331,7 +262,7 @@ def main():
     print("=" * 50)
 
     print(f"API records: {len(records):,}")
-    print(f"Warehouse records: {result:,}")
+    print(f"Warehouse records: {result['total']:,}")
     print("Restructured beds corrected: 14")
     print("Daily snapshot captured.")
     print("Bed status history checked.")
