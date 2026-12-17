@@ -7,12 +7,9 @@ def detect_new_planting_events(excluded_bed_ids=None):
     Detect new planting events by comparing the
     latest two daily area snapshots.
 
-    Optional excluded_bed_ids:
-    Excludes specified replacement bed IDs from
-    their first appearance in the new snapshot.
-
-    These IDs can still generate future planting
-    events when their planting date or product changes.
+    Excluded IDs are ignored on their first appearance.
+    They remain eligible for future planting events when
+    their planting date, product, or variety changes.
     """
 
     connection = None
@@ -85,7 +82,6 @@ def detect_new_planting_events(excluded_bed_ids=None):
                 AND
                 (
                     current_snapshot.bedId NOT IN ({placeholders})
-
                     OR previous_snapshot.bedId IS NOT NULL
                 )
             """
@@ -152,6 +148,12 @@ def detect_new_planting_events(excluded_bed_ids=None):
                   -- Product has changed
                   ISNULL(current_snapshot.product, '')
                     <> ISNULL(previous_snapshot.product, '')
+
+                  OR
+
+                  -- Variety has changed
+                  ISNULL(current_snapshot.variety, '')
+                    <> ISNULL(previous_snapshot.variety, '')
               )
 
               {exclusion_clause}
@@ -162,10 +164,15 @@ def detect_new_planting_events(excluded_bed_ids=None):
                   SELECT 1
                   FROM dbo.Fact_PlantingEvents existing_event
                   WHERE existing_event.bedId = current_snapshot.bedId
+
                     AND existing_event.PlantingDate =
                         current_snapshot.plantingDate
+
                     AND ISNULL(existing_event.product, '')
                         = ISNULL(current_snapshot.product, '')
+
+                    AND ISNULL(existing_event.variety, '')
+                        = ISNULL(current_schedule.variety, '')
               );
         """
 

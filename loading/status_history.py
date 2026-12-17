@@ -35,7 +35,7 @@ def detect_bed_status_changes():
         print(f"Latest snapshot: {latest_date}")
         print(f"Previous snapshot: {previous_date}")
 
-        # 2. Detect changes in bed status
+        # 2. Detect status, product and variety changes
         cursor.execute("""
             INSERT INTO dbo.Fact_BedStatusHistory
             (
@@ -44,6 +44,8 @@ def detect_bed_status_changes():
                 NewStatus,
                 PreviousProduct,
                 NewProduct,
+                PreviousVariety,
+                NewVariety,
                 blockName,
                 StatusChangeDate,
                 EradicationDate,
@@ -56,6 +58,8 @@ def detect_bed_status_changes():
                 current_snapshot.status,
                 previous_snapshot.product,
                 current_snapshot.product,
+                previous_snapshot.variety,
+                current_snapshot.variety,
                 current_snapshot.blockName,
                 current_snapshot.SnapshotDate,
                 TRY_CONVERT(
@@ -85,6 +89,11 @@ def detect_bed_status_changes():
 
                   ISNULL(current_snapshot.product, '')
                     <> ISNULL(previous_snapshot.product, '')
+
+                  OR
+
+                  ISNULL(current_snapshot.variety, '')
+                    <> ISNULL(previous_snapshot.variety, '')
               )
 
               AND NOT EXISTS

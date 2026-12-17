@@ -419,6 +419,8 @@ def refresh_warehouse(records, batch_id, dry_run=True):
     unchanged = 0
     removed = 0
 
+    updated_details = []
+
     try:
         connection = get_connection()
         connection.autocommit = False
@@ -589,16 +591,31 @@ def refresh_warehouse(records, batch_id, dry_run=True):
             # CHECK FOR CHANGES
             # ----------------------------------
 
-            changed = any(
-                not values_equal(old_values[i], new_values[i])
-                for i in range(len(DATA_FIELDS))
-            )
+            changed_fields = {
+                field: {
+                    "old": old_values[i],
+                    "new": new_values[i]
+                }
+                for i, field in enumerate(DATA_FIELDS)
+                if not values_equal(old_values[i], new_values[i])
+            }
+
+            changed = bool(changed_fields)
 
             # ----------------------------------
             # ARCHIVE PREVIOUS VERSION IF CHANGED
             # ----------------------------------
 
             if changed:
+
+                updated_details.append({
+                    "bedId": bed_id,
+                    "blockName": record.get("blockName"),
+                    "greenhouse": record.get("greenhouse"),
+                    "bed": record.get("bed"),
+                    "suffix": record.get("suffix"),
+                    "changed_fields": changed_fields
+                })
 
                 valid_from = last_updated_at or first_loaded_at
 
@@ -709,6 +726,23 @@ def refresh_warehouse(records, batch_id, dry_run=True):
         print(f"Removed records archived: {removed}")
         print(f"Total incoming records: {len(records)}")
         print(f"Total archived this run: {updated + removed}")
+        print("\nUPDATED RECORD DETAILS")
+        print("=" * 60)
+
+        for item in updated_details:
+            print(
+                f"\nBed ID: {item['bedId']} | "
+                f"{item['blockName']} | "
+                f"GH {item['greenhouse']} | "
+                f"Bed {item['bed']} | "
+                f"Section {item['suffix']}"
+            )
+
+            for field, values in item["changed_fields"].items():
+                print(
+                    f"  {field}: "
+                    f"{values['old']!r} -> {values['new']!r}"
+                )
 
         return {
             "status": run_status,

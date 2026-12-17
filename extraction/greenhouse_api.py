@@ -91,6 +91,22 @@ def get_physical_planting_schedule():
             print(f"Total registered: {expected_count}")
             print(f"Records extracted: {len(records)}")
 
+            print("\nCHECKING BED 74 - BL 120")
+            for record in records:
+                if (
+                        str(record.get("blockName", "")).strip().upper() == "BL 120"
+                        and str(record.get("bed", "")).strip() == "74"
+                ):
+                    print({
+                        "bedId": record.get("bedId"),
+                        "blockName": record.get("blockName"),
+                        "greenhouse": record.get("greenhouse"),
+                        "bed": record.get("bed"),
+                        "suffix": record.get("suffix"),
+                        "product": record.get("product"),
+                        "status": record.get("status")
+                    })
+
             return records
 
         except (

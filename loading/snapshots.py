@@ -38,6 +38,7 @@ def capture_daily_snapshot():
                 farm,
                 blockName,
                 product,
+                variety,
                 status,
                 plantingDate,
                 areaMt2,
@@ -49,6 +50,7 @@ def capture_daily_snapshot():
                 farm,
                 blockName,
                 product,
+                variety,
                 status,
                 plantingDate,
                 areaMt2,
@@ -68,7 +70,7 @@ def capture_daily_snapshot():
 
         print("\nDAILY AREA SNAPSHOT SUCCESSFUL")
         print("--------------------------------")
-        print(f"Previous snapshot replaced for today.")
+        print("Previous snapshot replaced for today.")
         print(f"Records captured: {inserted_records}")
 
     except Exception as error:
