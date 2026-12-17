@@ -288,7 +288,8 @@ def main():
 
     result = refresh_warehouse(
         transformed_records,
-        batch_id
+        batch_id,
+        dry_run=True
     )
 
     print(f"Warehouse records loaded: {result:,}")

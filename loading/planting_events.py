@@ -109,6 +109,8 @@ def detect_new_planting_events(excluded_bed_ids=None):
                 farm,
                 blockName,
                 product,
+                plantQuantity,
+                variety,
                 SourceBatchID
             )
             SELECT
@@ -117,6 +119,8 @@ def detect_new_planting_events(excluded_bed_ids=None):
                 current_snapshot.farm,
                 current_snapshot.blockName,
                 current_snapshot.product,
+                current_schedule.plantQuantity,
+                current_schedule.variety,
                 current_schedule.SourceBatchID
 
             FROM dbo.Fact_AreaSnapshots current_snapshot

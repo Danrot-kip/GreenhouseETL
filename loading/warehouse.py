@@ -393,7 +393,9 @@ def initial_load_from_staging(batch_id):
 # FULL WAREHOUSE REFRESH
 # ==========================================
 
-def refresh_warehouse(records, batch_id):
+
+
+def refresh_warehouse(records, batch_id, dry_run=True):
 
     if not records:
         raise ValueError("No records supplied. Refresh cancelled.")
@@ -401,8 +403,7 @@ def refresh_warehouse(records, batch_id):
     if not batch_id:
         raise ValueError("Batch ID is required.")
 
-    # Validate bed IDs before deleting anything.
-    bed_ids = [record.get("bedId") for record in records]
+    bed_ids = [record.get(BED_KEY) for record in records]
 
     if None in bed_ids:
         raise ValueError("Missing bedId. Refresh cancelled.")
@@ -413,49 +414,318 @@ def refresh_warehouse(records, batch_id):
     connection = None
     cursor = None
 
+    inserted = 0
+    updated = 0
+    unchanged = 0
+    removed = 0
+
     try:
         connection = get_connection()
         connection.autocommit = False
         cursor = connection.cursor()
 
-        # Prepare records for insertion.
-        columns = DATA_FIELDS + ["SourceBatchID"]
+        now = datetime.now()
+
+        # --------------------------------------
+        # LOAD PHYSICAL BED DIMENSION
+        # --------------------------------------
+
+        cursor.execute("""
+            SELECT BlockName, Greenhouse, Bed, PhysicalBedKey
+            FROM dbo.Dim_PhysicalBed
+        """)
+
+        physical_beds = {}
+
+        for row in cursor.fetchall():
+            key = (
+                row[0],
+                int(row[1]),
+                int(row[2])
+            )
+            physical_beds[key] = row[3]
+
+        # --------------------------------------
+        # LOAD EXISTING CURRENT RECORDS
+        # --------------------------------------
+
+        cursor.execute(f"""
+            SELECT {", ".join(DATA_FIELDS)},
+                   SourceBatchID,
+                   FirstLoadedAt,
+                   LastUpdatedAt,
+                   PhysicalBedKey
+            FROM dbo.Current_PlantingSchedule
+        """)
+
+        existing_records = {}
+
+        for row in cursor.fetchall():
+            existing_records[row[DATA_FIELDS.index(BED_KEY)]] = row
+
+        # --------------------------------------
+        # PREPARE SQL STATEMENTS
+        # --------------------------------------
+
+        current_columns = DATA_FIELDS + [
+            "SourceBatchID",
+            "FirstLoadedAt",
+            "LastUpdatedAt",
+            "PhysicalBedKey"
+        ]
 
         insert_sql = f"""
             INSERT INTO dbo.Current_PlantingSchedule
-            ({", ".join(columns)})
-            VALUES ({", ".join(["?"] * len(columns))})
+            ({", ".join(current_columns)})
+            VALUES ({", ".join(["?"] * len(current_columns))})
         """
 
-        values = [
-            tuple(record.get(field) for field in DATA_FIELDS)
-            + (batch_id,)
-            for record in records
+        update_fields = [
+            field for field in DATA_FIELDS
+            if field != BED_KEY
         ]
 
-        # Clear old warehouse data.
-        cursor.execute("DELETE FROM dbo.History_PlantingSchedule")
-        cursor.execute("DELETE FROM dbo.Current_PlantingSchedule")
+        update_sql = f"""
+            UPDATE dbo.Current_PlantingSchedule
+            SET {", ".join(f"{field} = ?" for field in update_fields)},
+                PhysicalBedKey = ?,
+                SourceBatchID = ?,
+                LastUpdatedAt = ?
+            WHERE bedId = ?
+        """
 
-        # Insert the latest approved snapshot.
-        cursor.executemany(insert_sql, values)
+        history_columns = DATA_FIELDS + [
+            "SourceBatchID",
+            "ValidFrom",
+            "ValidTo",
+            "ChangeType",
+            "ArchivedAt",
+            "PhysicalBedKey"
+        ]
 
-        connection.commit()
+        history_sql = f"""
+            INSERT INTO dbo.History_PlantingSchedule
+            ({", ".join(history_columns)})
+            VALUES ({", ".join(["?"] * len(history_columns))})
+        """
 
-        print("\nWAREHOUSE FULL REFRESH SUCCESSFUL")
+        # --------------------------------------
+        # PROCESS INCOMING RECORDS
+        # --------------------------------------
+
+        incoming_ids = set()
+
+        for record in records:
+
+            bed_id = record[BED_KEY]
+            incoming_ids.add(bed_id)
+
+            # Resolve physical bed key.
+            try:
+                physical_key = (
+                    record.get("blockName"),
+                    int(record.get("greenhouse")),
+                    int(record.get("bed"))
+                )
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f"Invalid physical bed identifiers for bedId {bed_id}"
+                )
+
+            physical_bed_key = physical_beds.get(physical_key)
+
+            if physical_bed_key is None:
+                raise ValueError(
+                    f"Physical bed not found in Dim_PhysicalBed: "
+                    f"{physical_key}, bedId {bed_id}"
+                )
+
+            new_values = [
+                record.get(field)
+                for field in DATA_FIELDS
+            ]
+
+            old_row = existing_records.get(bed_id)
+
+            # ----------------------------------
+            # NEW RECORD
+            # ----------------------------------
+
+            if old_row is None:
+
+                insert_values = (
+                    new_values
+                    + [batch_id, now, now, physical_bed_key]
+                )
+
+                cursor.execute(insert_sql, insert_values)
+
+                inserted += 1
+                continue
+
+            old_values = list(old_row[:len(DATA_FIELDS)])
+
+            old_batch_id = old_row[len(DATA_FIELDS)]
+            first_loaded_at = old_row[len(DATA_FIELDS) + 1]
+            last_updated_at = old_row[len(DATA_FIELDS) + 2]
+            old_physical_key = old_row[len(DATA_FIELDS) + 3]
+
+            # ----------------------------------
+            # PRESERVE EXISTING VARIETY
+            # WHEN API VALUE IS BLANK
+            # ----------------------------------
+
+            variety_index = DATA_FIELDS.index("variety")
+
+            incoming_variety = new_values[variety_index]
+
+            if incoming_variety is None or (
+                isinstance(incoming_variety, str)
+                and not incoming_variety.strip()
+            ):
+                new_values[variety_index] = old_values[variety_index]
+
+            # ----------------------------------
+            # CHECK FOR CHANGES
+            # ----------------------------------
+
+            changed = any(
+                not values_equal(old_values[i], new_values[i])
+                for i in range(len(DATA_FIELDS))
+            )
+
+            # ----------------------------------
+            # ARCHIVE PREVIOUS VERSION IF CHANGED
+            # ----------------------------------
+
+            if changed:
+
+                valid_from = last_updated_at or first_loaded_at
+
+                history_values = (
+                    old_values
+                    + [
+                        old_batch_id,
+                        valid_from,
+                        now,
+                        "UPDATED",
+                        now,
+                        old_physical_key
+                    ]
+                )
+
+                cursor.execute(history_sql, history_values)
+
+                update_values = [
+                    new_values[DATA_FIELDS.index(field)]
+                    for field in update_fields
+                ]
+
+                update_values.extend([
+                    physical_bed_key,
+                    batch_id,
+                    now,
+                    bed_id
+                ])
+
+                cursor.execute(update_sql, update_values)
+
+                updated += 1
+
+            else:
+
+                # Update source batch and repair key if necessary.
+                cursor.execute("""
+                    UPDATE dbo.Current_PlantingSchedule
+                    SET SourceBatchID = ?,
+                        PhysicalBedKey = ?
+                    WHERE bedId = ?
+                """, (
+                    batch_id,
+                    physical_bed_key,
+                    bed_id
+                ))
+
+                unchanged += 1
+
+        # --------------------------------------
+        # ARCHIVE RECORDS MISSING FROM API
+        # --------------------------------------
+
+        missing_ids = set(existing_records) - incoming_ids
+
+        for bed_id in missing_ids:
+
+            old_row = existing_records[bed_id]
+
+            old_values = list(old_row[:len(DATA_FIELDS)])
+
+            old_batch_id = old_row[len(DATA_FIELDS)]
+            first_loaded_at = old_row[len(DATA_FIELDS) + 1]
+            last_updated_at = old_row[len(DATA_FIELDS) + 2]
+            old_physical_key = old_row[len(DATA_FIELDS) + 3]
+
+            valid_from = last_updated_at or first_loaded_at
+
+            history_values = (
+                old_values
+                + [
+                    old_batch_id,
+                    valid_from,
+                    now,
+                    "REMOVED_FROM_SOURCE",
+                    now,
+                    old_physical_key
+                ]
+            )
+
+            cursor.execute(history_sql, history_values)
+
+            cursor.execute("""
+                DELETE FROM dbo.Current_PlantingSchedule
+                WHERE bedId = ?
+            """, bed_id)
+
+            removed += 1
+
+        # --------------------------------------
+        # COMMIT OR ROLLBACK
+        # --------------------------------------
+
+        if dry_run:
+            connection.rollback()
+            run_status = "DRY RUN - NO DATABASE CHANGES COMMITTED"
+        else:
+            connection.commit()
+            run_status = "WAREHOUSE RECONCILIATION COMMITTED"
+
+        print("\nWAREHOUSE RECONCILIATION")
         print("=" * 45)
+        print(f"Mode: {run_status}")
         print(f"Batch ID: {batch_id}")
-        print(f"Current records loaded: {len(values)}")
-        print("History records: 0")
+        print(f"New records inserted: {inserted}")
+        print(f"Existing records updated: {updated}")
+        print(f"Unchanged records: {unchanged}")
+        print(f"Removed records archived: {removed}")
+        print(f"Total incoming records: {len(records)}")
+        print(f"Total archived this run: {updated + removed}")
 
-        return len(values)
+        return {
+            "status": run_status,
+            "inserted": inserted,
+            "updated": updated,
+            "unchanged": unchanged,
+            "removed": removed,
+            "total": len(records)
+        }
 
     except Exception as error:
 
         if connection:
             connection.rollback()
 
-        print("\nWAREHOUSE FULL REFRESH FAILED")
+        print("\nWAREHOUSE RECONCILIATION FAILED")
+        print("--------------------------------")
         print(f"Error: {error}")
 
         raise
