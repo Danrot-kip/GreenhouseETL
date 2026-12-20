@@ -6,8 +6,8 @@ from transformation.transform import transform_records
 from loading.staging import load_staging_records
 from loading.warehouse import refresh_warehouse
 from loading.snapshots import capture_daily_snapshot
-from loading.planting_events import detect_new_planting_events
 from loading.status_history import detect_bed_status_changes
+from loading.planting_events import detect_new_planting_events
 
 
 # ==================================================
@@ -18,16 +18,15 @@ from loading.status_history import detect_bed_status_changes
 # restructured into BL 009.
 
 RESTRUCTURED_BED_IDS = frozenset(range(877194, 877208))
-
 RECONSTRUCTION_REPLACEMENT_IDS = frozenset({
+    877299, 877301, 877302, 877304,
+    877307, 877308, 877309, 877310,
+    877311, 877312, 877313, 877314,
+    877315, 877316, 877317, 877318,
     877319, 877320, 877321, 877322,
     877323, 877324, 877325, 877326,
     877327, 877328, 877329, 877330,
     877331, 877332, 877333, 877334,
-    877308, 877304, 877309, 877310,
-    877307, 877311, 877312, 877313,
-    877314, 877318, 877315, 877316,
-    877317
 })
 
 # Date reported by the source when the new records
@@ -215,7 +214,7 @@ def main():
     result = refresh_warehouse(
         transformed_records,
         batch_id,
-        dry_run=True
+        dry_run=False
     )
 
     print(f"Warehouse records processed: {result['total']:,}")
@@ -262,9 +261,8 @@ def main():
     print("-" * 45)
 
     detect_new_planting_events(
-        excluded_bed_ids=(
-                RESTRUCTURED_BED_IDS | RECONSTRUCTION_REPLACEMENT_IDS
-        )
+        excluded_bed_ids=RESTRUCTURED_BED_IDS,
+        replacement_bed_ids=RECONSTRUCTION_REPLACEMENT_IDS
     )
 
 

@@ -2,20 +2,28 @@
 from database.connection import get_connection
 
 
-def detect_new_planting_events(excluded_bed_ids=None):
-    """
-    Detect new planting events by comparing the
-    latest two daily area snapshots.
 
-    Excluded IDs are ignored on their first appearance.
-    They remain eligible for future planting events when
-    their planting date, product, or variety changes.
+def detect_new_planting_events(
+    excluded_bed_ids=None,
+    replacement_bed_ids=None
+):
+    """
+    Detect new planting events by comparing the latest two
+    daily area snapshots.
+
+    excluded_bed_ids:
+        Completely excluded from planting event detection.
+
+    replacement_bed_ids:
+        Excluded only on first appearance. Future planting
+        date, product, or variety changes remain eligible.
     """
 
     connection = None
     cursor = None
 
     excluded_ids = sorted(set(excluded_bed_ids or []))
+    replacement_ids = sorted(set(replacement_bed_ids or []))
 
     try:
         connection = get_connection()
@@ -25,10 +33,7 @@ def detect_new_planting_events(excluded_bed_ids=None):
         print("\nPLANTING EVENT DETECTION")
         print("=" * 45)
 
-        # --------------------------------------
-        # 1. Get the latest snapshot date
-        # --------------------------------------
-
+        # 1. Get latest snapshot date
         cursor.execute("""
             SELECT MAX(SnapshotDate)
             FROM dbo.Fact_AreaSnapshots;
@@ -39,10 +44,7 @@ def detect_new_planting_events(excluded_bed_ids=None):
         if latest_date is None:
             raise Exception("No area snapshots found.")
 
-        # --------------------------------------
-        # 2. Get the previous snapshot date
-        # --------------------------------------
-
+        # 2. Get previous snapshot date
         cursor.execute("""
             SELECT MAX(SnapshotDate)
             FROM dbo.Fact_AreaSnapshots
@@ -54,49 +56,64 @@ def detect_new_planting_events(excluded_bed_ids=None):
         if previous_date is None:
             connection.rollback()
             print("No previous snapshot available.")
-            print("Event detection will begin after")
-            print("the next daily snapshot.")
             return
 
         print(f"Latest snapshot: {latest_date}")
         print(f"Previous snapshot: {previous_date}")
 
-        # --------------------------------------
-        # 3. Prepare replacement ID exclusion
-        # --------------------------------------
-
-        exclusion_clause = ""
+        # 3. Prepare exclusion clauses
+        exclusion_clauses = []
 
         parameters = [
             previous_date,
             latest_date
         ]
 
+        # Completely exclude date-correction IDs
         if excluded_ids:
-
             placeholders = ", ".join(
                 "?" for _ in excluded_ids
             )
 
-            exclusion_clause = f"""
-                AND
-                (
-                    current_snapshot.bedId NOT IN ({placeholders})
-                    OR previous_snapshot.bedId IS NOT NULL
-                )
-            """
+            exclusion_clauses.append(
+                f"current_snapshot.bedId NOT IN ({placeholders})"
+            )
 
             parameters.extend(excluded_ids)
 
             print(
-                "Replacement IDs protected from "
-                f"first-appearance events: {len(excluded_ids)}"
+                "Completely excluded IDs:",
+                len(excluded_ids)
             )
 
-        # --------------------------------------
-        # 4. Detect new planting events
-        # --------------------------------------
+        # Exclude reconstruction IDs only on first appearance
+        if replacement_ids:
+            placeholders = ", ".join(
+                "?" for _ in replacement_ids
+            )
 
+            exclusion_clauses.append(f"""
+                (
+                    current_snapshot.bedId NOT IN ({placeholders})
+                    OR previous_snapshot.bedId IS NOT NULL
+                )
+            """)
+
+            parameters.extend(replacement_ids)
+
+            print(
+                "Replacement IDs protected from first appearance:",
+                len(replacement_ids)
+            )
+
+        exclusion_clause = ""
+
+        if exclusion_clauses:
+            exclusion_clause = (
+                " AND " + " AND ".join(exclusion_clauses)
+            )
+
+        # 4. Detect new planting events
         event_sql = f"""
             INSERT INTO dbo.Fact_PlantingEvents
             (
@@ -134,45 +151,32 @@ def detect_new_planting_events(excluded_bed_ids=None):
 
               AND
               (
-                  -- Bed appearing for the first time
                   previous_snapshot.bedId IS NULL
 
-                  OR
+                  OR ISNULL(current_snapshot.plantingDate, '19000101')
+                     <> ISNULL(previous_snapshot.plantingDate, '19000101')
 
-                  -- Planting date has changed
-                  ISNULL(current_snapshot.plantingDate, '19000101')
-                    <> ISNULL(previous_snapshot.plantingDate, '19000101')
+                  OR ISNULL(current_snapshot.product, '')
+                     <> ISNULL(previous_snapshot.product, '')
 
-                  OR
-
-                  -- Product has changed
-                  ISNULL(current_snapshot.product, '')
-                    <> ISNULL(previous_snapshot.product, '')
-
-                  OR
-
-                  -- Variety has changed
-                  ISNULL(current_snapshot.variety, '')
-                    <> ISNULL(previous_snapshot.variety, '')
+                  OR ISNULL(current_snapshot.variety, '')
+                     <> ISNULL(previous_snapshot.variety, '')
               )
 
               {exclusion_clause}
 
-              -- Prevent duplicate planting events
               AND NOT EXISTS
               (
                   SELECT 1
                   FROM dbo.Fact_PlantingEvents existing_event
-                  WHERE existing_event.bedId = current_snapshot.bedId
+                  WHERE existing_event.bedId =
+                        current_snapshot.bedId
 
                     AND existing_event.PlantingDate =
                         current_snapshot.plantingDate
 
                     AND ISNULL(existing_event.product, '')
                         = ISNULL(current_snapshot.product, '')
-
-                    AND ISNULL(existing_event.variety, '')
-                        = ISNULL(current_schedule.variety, '')
               );
         """
 
