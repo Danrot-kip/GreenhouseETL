@@ -50,6 +50,11 @@ def get_physical_planting_schedule():
                 json=payload,
                 timeout=(30, 300)
             )
+            if not response.ok:
+                print(f"API HTTP Status: {response.status_code}")
+                print(f"API Error Response: {response.text[:4000]}")
+                print(f"Request URL: {response.url}")
+                print(f"Request Method: {response.request.method}")
 
             response.raise_for_status()
 

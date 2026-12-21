@@ -429,23 +429,108 @@ def refresh_warehouse(records, batch_id, dry_run=True):
         now = datetime.now()
 
         # --------------------------------------
-        # LOAD PHYSICAL BED DIMENSION
+        # AUTOMATIC PHYSICAL BED RECONCILIATION
         # --------------------------------------
 
-        cursor.execute("""
-            SELECT BlockName, Greenhouse, Bed, PhysicalBedKey
-            FROM dbo.Dim_PhysicalBed
-        """)
-
         physical_beds = {}
+        incoming_physical_beds = {}
 
-        for row in cursor.fetchall():
-            key = (
-                row[0],
-                int(row[1]),
-                int(row[2])
-            )
-            physical_beds[key] = row[3]
+        # Collect distinct physical beds from incoming records.
+        # Suffix is deliberately excluded from the physical bed key.
+
+        for record in records:
+
+            try:
+                block_name = str(record.get("blockName") or "").strip()
+                block = int(record.get("block"))
+                greenhouse = int(record.get("greenhouse"))
+                bed = int(record.get("bed"))
+
+                if not block_name:
+                    raise ValueError("Missing blockName")
+
+                physical_key = (
+                    block_name,
+                    greenhouse,
+                    bed
+                )
+
+                incoming_physical_beds[physical_key] = block
+
+            except (TypeError, ValueError) as error:
+                raise ValueError(
+                    f"Invalid physical bed identifiers for "
+                    f"bedId {record.get(BED_KEY)}: {error}"
+                )
+
+        new_physical_beds = 0
+
+        # Register missing physical beds.
+        # UPDLOCK + HOLDLOCK protects against concurrent duplicate inserts.
+
+        for physical_key, block in incoming_physical_beds.items():
+
+            block_name, greenhouse, bed = physical_key
+
+            cursor.execute("""
+                SELECT PhysicalBedKey
+                FROM dbo.Dim_PhysicalBed WITH (UPDLOCK, HOLDLOCK)
+                WHERE BlockName = ?
+                  AND Greenhouse = ?
+                  AND Bed = ?
+            """, (
+                block_name,
+                greenhouse,
+                bed
+            ))
+
+            row = cursor.fetchone()
+
+            if row is None:
+
+                cursor.execute("""
+                    INSERT INTO dbo.Dim_PhysicalBed
+                    (
+                        BlockName,
+                        Block,
+                        Greenhouse,
+                        Bed
+                    )
+                    OUTPUT INSERTED.PhysicalBedKey
+                    VALUES (?, ?, ?, ?)
+                """, (
+                    block_name,
+                    block,
+                    greenhouse,
+                    bed
+                ))
+
+                row = cursor.fetchone()
+
+                if row is None:
+                    raise RuntimeError(
+                        f"Failed to register physical bed: "
+                        f"{physical_key}"
+                    )
+
+                new_physical_beds += 1
+
+            physical_beds[physical_key] = row[0]
+
+        print("\nPHYSICAL BED RECONCILIATION")
+        print("--------------------------------")
+        print(
+            f"Physical beds checked: "
+            f"{len(incoming_physical_beds)}"
+        )
+        print(
+            f"New physical beds registered: "
+            f"{new_physical_beds}"
+        )
+        print(
+            f"Existing physical beds reused: "
+            f"{len(incoming_physical_beds) - new_physical_beds}"
+        )
 
         # --------------------------------------
         # LOAD EXISTING CURRENT RECORDS
@@ -525,10 +610,11 @@ def refresh_warehouse(records, batch_id, dry_run=True):
             # Resolve physical bed key.
             try:
                 physical_key = (
-                    record.get("blockName"),
+                    str(record.get("blockName") or "").strip(),
                     int(record.get("greenhouse")),
                     int(record.get("bed"))
                 )
+
             except (TypeError, ValueError):
                 raise ValueError(
                     f"Invalid physical bed identifiers for bedId {bed_id}"
@@ -724,6 +810,7 @@ def refresh_warehouse(records, batch_id, dry_run=True):
         print(f"Existing records updated: {updated}")
         print(f"Unchanged records: {unchanged}")
         print(f"Removed records archived: {removed}")
+        print(f"New physical beds registered: {new_physical_beds}")
         print(f"Total incoming records: {len(records)}")
         print(f"Total archived this run: {updated + removed}")
         print("\nUPDATED RECORD DETAILS")
@@ -750,7 +837,8 @@ def refresh_warehouse(records, batch_id, dry_run=True):
             "updated": updated,
             "unchanged": unchanged,
             "removed": removed,
-            "total": len(records)
+            "total": len(records),
+            "new_physical_beds": new_physical_beds
         }
 
     except Exception as error:
